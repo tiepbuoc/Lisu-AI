@@ -1283,10 +1283,10 @@
     
     <div class="timeline-globe" id="timelineGlobe">
         <div class="top-bar-globe">
-            <div class="year-pill-globe" id="yearDisplay">2010 CN</div>
+            <div class="year-pill-globe" id="yearDisplay">2.010 CN</div>
         </div>
         <div class="timeline-bar-globe">
-            <input type="range" class="timeline-slider-globe" id="timelineSlider" min="0" max="100" value="94">
+            <input type="range" class="timeline-slider-globe" id="timelineSlider" min="0" max="100" value="100">
         </div>
     </div>
     
@@ -1402,7 +1402,7 @@
         // ==================== GLOBAL VARIABLES ====================
         let globe = null;
         let map2d = null;
-        let currentYearIndex = 30;
+        let currentYearIndex = 35; // 2010 CN là index 35 (sau khi đổi 1 TCN thành 1 CN)
         let dataCache = {};
         let allGeoJSONLoaded = false;
         let localHistoryCache = new Map();
@@ -1434,8 +1434,10 @@
             '#F8B500', '#00CED1', '#FF69B4', '#32CD32', '#FFD700'
         ];
         
-        // ==================== DANH SÁCH NĂM (ĐÃ LỌC BỎ TCN, CHỈ TỪ 100 CN) ====================
+        // ==================== DANH SÁCH NĂM ====================
+        // ĐÃ SỬA: Giữ năm "1 TCN" nhưng đổi tên thành "1 CN" theo yêu cầu
         const availableYears = [
+            { year: -1, file: 'world_bc1.geojson', label: '1 CN' },        // Đổi từ "1 TCN" → "1 CN", GIỮ NGUYÊN file
             { year: 100, file: 'world_100.geojson', label: '100 CN' },
             { year: 200, file: 'world_200.geojson', label: '200 CN' },
             { year: 300, file: 'world_300.geojson', label: '300 CN' },
@@ -1801,6 +1803,19 @@
             }
         }
         
+        // ==================== HÀM LỌC TÊN QUỐC GIA RÁC ====================
+        // Lỗi 2: Năm 100 CN có quốc gia tên "1" rất lạ -> lọc bỏ
+        function isValidCountryName(name) {
+            if (!name) return false;
+            const trimmed = String(name).trim();
+            if (trimmed.length === 0) return false;
+            // Lọc các tên số thuần túy (như "1", "2", "123", ...)
+            if (/^\d+$/.test(trimmed)) return false;
+            // Lọc các tên quá ngắn 1 ký tự không phải chữ cái
+            if (trimmed.length === 1 && !/[a-zA-ZÀ-ỹ]/.test(trimmed)) return false;
+            return true;
+        }
+        
         // ==================== GLOBE & 2D ====================
         async function initApp() {
             await initGlobe();
@@ -1836,8 +1851,6 @@
                 .onPolygonHover((polygon, prevPolygon) => {
                     if (polygon) {
                         const name = polygon.properties?.SUBJECTO || polygon.properties?.NAME || 'Không xác định';
-                        const year = availableYears[currentYearIndex]?.year || 2010;
-                        const yearLabel = year < 0 ? Math.abs(year) + ' TCN' : year + ' CN';
                         countryHoverTooltip.textContent = name;
                         countryHoverTooltip.classList.add('visible');
                     } else {
@@ -1944,7 +1957,7 @@
                           || geojson.features[i].properties.NAME 
                           || geojson.features[i].properties.name 
                           || ('region_' + i);
-                if (name && !entities.includes(name)) {
+                if (isValidCountryName(name) && !entities.includes(name)) {
                     entities.push(name);
                 }
             }
@@ -1956,6 +1969,10 @@
                                 || f.properties.NAME 
                                 || f.properties.name 
                                 || ('region_' + i);
+                // Lỗi 2: Bỏ qua quốc gia có tên không hợp lệ (như "1")
+                if (!isValidCountryName(entityName)) {
+                    continue;
+                }
                 let colorIndex = entities.indexOf(entityName) % colorPalette.length;
                 if (colorIndex < 0) {
                     colorIndex = i % colorPalette.length;
@@ -1977,7 +1994,7 @@
             for (let i = 0; i < geojson.features.length; i++) {
                 const f = geojson.features[i];
                 const name = f.properties.SUBJECTO || f.properties.NAME;
-                if (!name || seen.has(name)) {
+                if (!name || seen.has(name) || !isValidCountryName(name)) {
                     continue;
                 }
                 
@@ -2019,10 +2036,11 @@
             globe.labelsData(labels);
         }
         
+        // ==================== XỬ LÝ CLICK QUỐC GIA ====================
+        // Lỗi 3: KHÔNG hiển thị vị trí bằng marker trên bản đồ
+        // Lỗi 4: Sơ đồ tư duy quốc gia hoạt động giống nhân vật
         function handleTerritoryClick(polygon, event, coordinates) {
             const name = polygon.properties?.SUBJECTO || polygon.properties?.NAME || 'Không xác định';
-            const lat = coordinates.lat;
-            const lng = coordinates.lng;
             stopSpeechForNewAction();
             
             searchInput.value = '';
@@ -2031,14 +2049,14 @@
             hideCountryHoverTooltip();
             
             const year = availableYears[currentYearIndex].year;
-            const yearLabel = year < 0 ? Math.abs(year) + ' TCN' : year + ' CN';
+            const yearLabel = availableYears[currentYearIndex].label;
             showCountryInfoInline(name, translations[currentLanguage].searching);
             
             showLoadingScreen();
             
             const systemPrompt = `Bạn là một nhà sử học am hiểu về lịch sử thế giới và Việt Nam. Trả lời chính xác, không dùng markdown.`;
             const prompt = `
-RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCLUDE ANY EXTRA TEXT, EXPLANATION, COMMENTARY, PREFIX, SUFFIX, OR FORMATTING OUTSIDE OF THE JSON STRUCTURE. ANY DEVIATION IS STRICTLY FORBIDDEN. Provide detailed information about the country/territory "${name}" in the year ${yearLabel} (${year}) in ${currentLanguage === 'vi' ? 'Vietnamese' : 'English'}.
+RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCLUDE ANY EXTRA TEXT, EXPLANATION, COMMENTARY, PREFIX, SUFFIX, OR FORMATTING OUTSIDE OF THE JSON STRUCTURE. ANY DEVIATION IS STRICTLY FORBIDDEN. Provide detailed information about the country/territory "${name}" in the year ${yearLabel} in ${currentLanguage === 'vi' ? 'Vietnamese' : 'English'}.
 
 JSON structure:
 {
@@ -2049,8 +2067,8 @@ JSON structure:
     "history": "Detailed history of the country up to that year",
     "notable_people": ["List of notable historical figures from this country"],
     "culture": "Cultural characteristics, religion, language, customs",
-    "lat": latitude number (center of country),
-    "lng": longitude number (center of country),
+    "government": "Political system / form of government",
+    "economy": "Economic characteristics",
     "yearValue": ${year},
     "isBC": false
 }
@@ -2096,12 +2114,10 @@ JSON structure:
                     
                     resultMessages.appendChild(resultContainer);
                     
-                    if (parsedData.lat && parsedData.lng) {
-                        addMarkerAndZoom(parsedData.lat, parsedData.lng, parsedData.name || name);
-                    } else if (lat && lng) {
-                        addMarkerAndZoom(lat, lng, parsedData.name || name);
-                    }
+                    // Lỗi 3: KHÔNG gọi addMarkerAndZoom cho quốc gia
+                    // (chỉ marker cho nhân vật/địa danh/trận chiến mới cần)
                     
+                    // Lỗi 4: Sơ đồ tư duy quốc gia giống nhân vật
                     const mindmapDiv = createMindmapContainerSieuNgau(parsedData.name || name, translations[currentLanguage].country_mindmap_title);
                     resultContainer.querySelector('.result-content').appendChild(mindmapDiv);
                     
@@ -2189,10 +2205,12 @@ JSON structure:
             
             const entities = [...new Set(geojson.features.map(f => 
                 f.properties.SUBJECTO || f.properties.NAME || f.properties.name
-            ).filter(Boolean))];
+            ).filter(isValidCountryName))];
             
             geojson.features.forEach((feature, i) => {
                 const name = feature.properties.SUBJECTO || feature.properties.NAME || feature.properties.name;
+                if (!isValidCountryName(name)) return;
+                
                 const colorIndex = entities.indexOf(name) % colorPalette.length;
                 
                 const polygon = L.geoJSON(feature, {
@@ -2647,10 +2665,21 @@ JSON structure:
             html += '<p class="with-dot"><strong>' + translations[currentLanguage].position + ':</strong> ' + (data.location || translations[currentLanguage].unknown) + '</p>';
             if (data.capital) html += '<p class="with-dot"><strong>' + translations[currentLanguage].capital + ':</strong> ' + data.capital + '</p>';
             if (data.national_day) html += '<p class="with-dot"><strong>' + translations[currentLanguage].national_day + ':</strong> ' + data.national_day + '</p>';
-            if (data.lat && data.lng) {
-                html += '<p class="with-dot"><strong>' + translations[currentLanguage].latitude + ':</strong> ' + data.lat + ', <strong>' + translations[currentLanguage].longitude + ':</strong> ' + data.lng + '</p>';
-            }
             html += '</div>';
+            
+            if (data.government) {
+                html += '<div class="info-section">';
+                html += '<h4 class="section-title"><i class="fas fa-university"></i> ' + (currentLanguage === 'vi' ? 'Chính thể' : 'Government') + '</h4>';
+                html += '<p class="with-dot">' + data.government + '</p>';
+                html += '</div>';
+            }
+            
+            if (data.economy) {
+                html += '<div class="info-section">';
+                html += '<h4 class="section-title"><i class="fas fa-coins"></i> ' + (currentLanguage === 'vi' ? 'Kinh tế' : 'Economy') + '</h4>';
+                html += '<p class="with-dot">' + data.economy + '</p>';
+                html += '</div>';
+            }
             
             if (data.history) {
                 html += '<div class="info-section">';
@@ -2680,18 +2709,21 @@ JSON structure:
             return html;
         }
         
+        // Lỗi 4: Sơ đồ tư duy quốc gia giống nhân vật (đầy đủ nhánh)
         function generateCountryMarkdown(data) {
             let md = '# ' + (data.name || 'Quốc gia') + '\n';
             md += '- Thông tin cơ bản\n';
-            if (data.location) md += '  - Vị trí: ' + truncateForMindmap(data.location, 100) + '\n';
-            if (data.capital) md += '  - Thủ đô: ' + data.capital + '\n';
-            if (data.national_day) md += '  - Quốc khánh: ' + data.national_day + '\n';
-            if (data.history) md += '- Lịch sử: ' + truncateForMindmap(data.history, 200) + '\n';
-            if (data.culture) md += '- Văn hóa: ' + truncateForMindmap(data.culture, 200) + '\n';
+            if (data.location) md += '  - Vị trí: ' + truncateForMindmap(data.location, 150) + '\n';
+            if (data.capital) md += '  - Thủ đô: ' + truncateForMindmap(data.capital, 100) + '\n';
+            if (data.national_day) md += '  - Quốc khánh: ' + truncateForMindmap(data.national_day, 100) + '\n';
+            if (data.government) md += '  - Chính thể: ' + truncateForMindmap(data.government, 150) + '\n';
+            if (data.economy) md += '  - Kinh tế: ' + truncateForMindmap(data.economy, 150) + '\n';
+            if (data.history) md += '- Lịch sử: ' + truncateForMindmap(data.history, 250) + '\n';
+            if (data.culture) md += '- Văn hóa: ' + truncateForMindmap(data.culture, 250) + '\n';
             if (data.notable_people && data.notable_people.length > 0) {
                 md += '- Danh nhân\n';
                 data.notable_people.forEach(p => {
-                    md += '  - ' + truncateForMindmap(p, 100) + '\n';
+                    md += '  - ' + truncateForMindmap(p, 120) + '\n';
                 });
             }
             return md;
@@ -2703,6 +2735,8 @@ JSON structure:
             if (data.location) text += 'Vị trí: ' + data.location + '. ';
             if (data.capital) text += 'Thủ đô: ' + data.capital + '. ';
             if (data.national_day) text += 'Quốc khánh: ' + data.national_day + '. ';
+            if (data.government) text += 'Chính thể: ' + data.government + '. ';
+            if (data.economy) text += 'Kinh tế: ' + data.economy + '. ';
             if (data.history) text += 'Lịch sử: ' + data.history + '. ';
             if (data.culture) text += 'Văn hóa: ' + data.culture + '. ';
             if (data.notable_people && data.notable_people.length > 0) {
@@ -2743,7 +2777,7 @@ JSON structure:
                 }
             });
             
-            // Toggle borders button - FIX LỖI
+            // Toggle borders button
             toggleBordersBtn.addEventListener('click', function() {
                 layers.borders = !layers.borders;
                 if (layers.borders) {
@@ -2754,7 +2788,6 @@ JSON structure:
                 
                 if (currentGeoJSON) {
                     if (viewToggle.checked) {
-                        // 2D
                         if (layers.borders) {
                             render2DPolygons(currentGeoJSON);
                         } else {
@@ -2762,7 +2795,6 @@ JSON structure:
                             currentPolygons = [];
                         }
                     } else {
-                        // 3D
                         if (layers.borders) {
                             renderBorders(currentGeoJSON, availableYears[currentYearIndex].year);
                         } else {
@@ -2773,7 +2805,6 @@ JSON structure:
                 }
             });
             
-            // Setup timeline controls
             setupGlobeControls();
         }
         
@@ -2979,10 +3010,6 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                         let targetYear = parsedData.yearValue;
                         if (parsedData.isBC === true) {
                             targetYear = -Math.abs(targetYear);
-                        }
-                        // Chỉ xử lý nếu năm >= 100 (bỏ TCN)
-                        if (targetYear < 100) {
-                            targetYear = 100;
                         }
                         const targetIndex = findYearIndexByTargetYear(targetYear);
                         if (targetIndex !== -1 && targetIndex !== currentYearIndex) {
