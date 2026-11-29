@@ -1290,57 +1290,74 @@
     <script src="https://unpkg.com/markmap-lib@0.15.3/dist/browser/index.js"></script>
     <script src="https://unpkg.com/markmap-view@0.15.3/dist/browser/index.js"></script>
     <script>
-        // ==================== CƠ CHẾ ĐẢO NGƯỢC API KEY ====================
-        function reverseString(str) {
-            if (!str) return str;
-            return str.split('').reverse().join('');
-        }
-        
-        const REVERSED_API_KEY = "e64bff205b1bbec5c6e8469068e508504eee3e3687920514-ks";
-        const MODEL = "gemini-2.5-flash-lite";
-        const API_URL = "https://api.shopaikey.com/v1/chat/completions";
-        
+        // ==================== CẤU HÌNH API MỚI (THEO CHATBOT) ====================
         function getAPIKey() {
-            return reverseString(REVERSED_API_KEY);
+            const originalKey = "v6xGqEar3C7yKR9K2GmO5dTZx2OLCg258qLWdF5o7kt5ImQu-ks";
+            return originalKey.split('').reverse().join('');
         }
-        
-        console.log("=== THÔNG TIN API ===");
-        console.log("API URL:", API_URL);
-        console.log("API Key gốc (sau khi reverse):", getAPIKey());
-        console.log("=========================================");
-        
-        async function callGeminiAPI(prompt) {
-            console.log("[API] Đang gọi AI với prompt:", prompt.substring(0, 100) + "...");
+        const API_URL = "https://api.shopaikey.com/v1/chat/completions";
+        const MODEL = "gpt-4.1-mini-2025-04-14";
+
+        // Hàm làm sạch markdown (giống chatbot)
+        function cleanAIResponse(text) {
+            if (!text) return '';
+            let cleaned = text;
+            cleaned = cleaned.replace(/```[\s\S]*?```/g, '');
+            cleaned = cleaned.replace(/`([^`]+)`/g, '$1');
+            cleaned = cleaned.replace(/^#{1,6}\s*/gm, '');
+            cleaned = cleaned.replace(/\*\*\*(.*?)\*\*\*/g, '$1');
+            cleaned = cleaned.replace(/\*\*(.*?)\*\*/g, '$1');
+            cleaned = cleaned.replace(/\*(.*?)\*/g, '$1');
+            cleaned = cleaned.replace(/___(.*?)___/g, '$1');
+            cleaned = cleaned.replace(/__(.*?)__/g, '$1');
+            cleaned = cleaned.replace(/_(.*?)_/g, '$1');
+            cleaned = cleaned.replace(/^[\s]*[\*\-\+]\s+/gm, '• ');
+            cleaned = cleaned.replace(/^(\d+)\.\s+/gm, '$1. ');
+            cleaned = cleaned.replace(/^>\s*/gm, '');
+            cleaned = cleaned.replace(/^[\-\*\_]{3,}\s*$/gm, '');
+            cleaned = cleaned.replace(/^[\*\#\-\_]+\s*/gm, '');
+            cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+            cleaned = cleaned.trim();
+            return cleaned;
+        }
+
+        // Hàm gọi AI theo thuật toán chatbot
+        async function callAI(prompt, systemPrompt = null, maxTokens = 2000, temperature = 0.3) {
+            const API_KEY = getAPIKey();
+            const messages = [];
+            if (systemPrompt) {
+                messages.push({ role: 'system', content: systemPrompt });
+            }
+            messages.push({ role: 'user', content: prompt });
+
             try {
-                const correctApiKey = getAPIKey();
-                
                 const response = await fetch(API_URL, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${correctApiKey}`
+                        'Authorization': 'Bearer ' + API_KEY
                     },
                     body: JSON.stringify({
                         model: MODEL,
-                        messages: [{ role: 'user', content: prompt }],
-                        temperature: 0.7,
-                        max_tokens: 4096
+                        messages: messages,
+                        max_tokens: maxTokens,
+                        temperature: temperature
                     })
                 });
-                
+
                 if (!response.ok) {
-                    throw new Error(`API Error: ${response.status}`);
+                    throw new Error('AI đang bận, vui lòng thử lại sau ít phút.');
                 }
-                
                 const data = await response.json();
-                console.log("[API] Gọi API thành công");
-                return data.choices?.[0]?.message?.content || "Không có phản hồi từ AI";
+                let content = data.choices[0].message.content;
+                content = cleanAIResponse(content);
+                return content;
             } catch (error) {
-                console.error("[API] Lỗi gọi API Gemini:", error);
+                console.error("[API] Lỗi gọi AI:", error);
                 throw new Error(`Lỗi kết nối AI: ${error.message}`);
             }
         }
-        
+
         // ==================== DOM ELEMENTS ====================
         const searchForm = document.getElementById('search-form');
         const searchInput = document.getElementById('search-input');
@@ -1363,8 +1380,6 @@
         let currentYearIndex = 30;
         let dataCache = {};
         let allGeoJSONLoaded = false;
-        let isPlaying = false;
-        let playInterval = null;
         let localHistoryCache = new Map();
         let transformer = null;
         let currentGeoJSON = null;
@@ -1918,15 +1933,16 @@
             const yearLabel = year < 0 ? Math.abs(year) + ' TCN' : year + ' CN';
             showCountryInfoInline(name, translations[currentLanguage].searching);
             
+            const systemPrompt = `Bạn là một nhà sử học am hiểu về lịch sử thế giới và Việt Nam. Trả lời ngắn gọn, chính xác, không dùng markdown.`;
             const prompt = `Hãy cung cấp thông tin về quốc gia/vùng lãnh thổ "${name}" vào năm ${yearLabel} (${year}).
 Trả lời bằng ${currentLanguage === 'vi' ? 'Tiếng Việt' : 'English'}.
 Bao gồm các thông tin: tên gọi thời đó, chính thể, sự kiện nổi bật, nhân vật quan trọng (nếu có).
-Trình bày ngắn gọn, khoảng 150-200 từ.`;
+Trình bày ngắn gọn, khoảng 150-200 từ. Không dùng ký tự đặc biệt.`;
             
             (async () => {
                 try {
-                    const aiText = await callGeminiAPI(prompt);
-                    const formattedText = aiText.replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                    const aiText = await callAI(prompt, systemPrompt, 1000, 0.7);
+                    const formattedText = aiText.replace(/\n/g, '<br>');
                     showCountryInfoInline(name + ' (' + yearLabel + ')', formattedText);
                 } catch (err) {
                     showCountryInfoInline(name, 'Lỗi khi lấy thông tin: ' + err.message);
@@ -1983,8 +1999,11 @@ Trình bày ngắn gọn, khoảng 150-200 từ.`;
         function init2DMap() {
             if (map2d) return;
             map2d = L.map('map2dContainer').setView([20, 105], 4);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+            
+            // SỬA LỖI: Thay thế CartoDB bằng OpenStreetMap tiêu chuẩn (không cần API Key)
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                maxZoom: 19
             }).addTo(map2d);
         }
         
@@ -2460,7 +2479,7 @@ Trình bày ngắn gọn, khoảng 150-200 từ.`;
         async function aiIdentifyType(query) {
             const identifyPrompt = `Bạn là AI chuyên phân loại. Hãy xác định chính xác "${query}" thuộc loại nào trong 3 loại: "battle" (trận chiến), "figure" (nhân vật lịch sử), "landmark" (địa điểm/di tích lịch sử). Nếu không thuộc 3 loại trên, trả về "general". CHỈ TRẢ VỀ MỘT TRONG 4 TỪ: battle, figure, landmark, general. Không giải thích thêm.`;
             try {
-                const result = await callGeminiAPI(identifyPrompt);
+                const result = await callAI(identifyPrompt, null, 50, 0.1);
                 const type = result.trim().toLowerCase();
                 if (type === 'battle' || type === 'figure' || type === 'landmark' || type === 'general') {
                     return type;
@@ -2517,9 +2536,11 @@ Trình bày ngắn gọn, khoảng 150-200 từ.`;
                 
                 let prompt = "";
                 let responseType = "general";
+                let systemPrompt = "";
                 
                 if (identifiedType === "battle") {
                     responseType = "battle";
+                    systemPrompt = `Bạn là một nhà sử học quân sự. Trả lời chính xác, không dùng markdown.`;
                     prompt = `
 RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCLUDE ANY EXTRA TEXT, EXPLANATION, COMMENTARY, PREFIX, SUFFIX, OR FORMATTING OUTSIDE OF THE JSON STRUCTURE. ANY DEVIATION IS STRICTLY FORBIDDEN. Provide detailed information about the historical battle "${userQuery}" in ${currentLanguage === 'vi' ? 'Vietnamese' : 'English'}. JSON must have structure:
 {
@@ -2545,6 +2566,7 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                     `;
                 } else if (identifiedType === "figure") {
                     responseType = "figure";
+                    systemPrompt = `Bạn là một nhà sử học. Trả lời chính xác, không dùng markdown.`;
                     prompt = `
 RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCLUDE ANY EXTRA TEXT, EXPLANATION, COMMENTARY, PREFIX, SUFFIX, OR FORMATTING OUTSIDE OF THE JSON STRUCTURE. ANY DEVIATION IS STRICTLY FORBIDDEN. Provide comprehensive information about the historical figure "${userQuery}" in ${currentLanguage === 'vi' ? 'Vietnamese' : 'English'}.
 
@@ -2570,6 +2592,7 @@ JSON structure:
 `;
                 } else if (identifiedType === "landmark") {
                     responseType = "landmark";
+                    systemPrompt = `Bạn là một nhà sử học. Trả lời chính xác, không dùng markdown.`;
                     prompt = `
 RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCLUDE ANY EXTRA TEXT, EXPLANATION, COMMENTARY, PREFIX, SUFFIX, OR FORMATTING OUTSIDE OF THE JSON STRUCTURE. ANY DEVIATION IS STRICTLY FORBIDDEN. Provide information about the historical landmark "${userQuery}" in ${currentLanguage === 'vi' ? 'Vietnamese' : 'English'}. JSON must have structure:
 {
@@ -2590,7 +2613,7 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                 } else {
                     // general: AI trả lời bình thường, không theo cấu trúc
                     const generalPrompt = `Hãy trả lời câu hỏi sau bằng ${currentLanguage === 'vi' ? 'Tiếng Việt' : 'English'} một cách tự nhiên, thông tin chính xác, không cần theo cấu trúc đặc biệt: "${userQuery}"`;
-                    const botReply = await callGeminiAPI(generalPrompt);
+                    const botReply = await callAI(generalPrompt, `Bạn là trợ lý lịch sử. Trả lời ngắn gọn, không dùng markdown.`, 2000, 0.7);
                     addMessageToUI("assistant", botReply);
                     hideLoadingScreen();
                     scrollToTop();
@@ -2598,8 +2621,8 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                 }
                 
                 // Nếu là battle/figure/landmark -> xử lý theo cấu trúc
-                const botReply = await callGeminiAPI(prompt);
-                console.log("Phản hồi từ Gemini:", botReply);
+                const botReply = await callAI(prompt, systemPrompt, 4096, 0.3);
+                console.log("Phản hồi từ AI:", botReply);
                 
                 try {
                     let jsonStr = botReply;
@@ -2833,879 +2856,446 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                 console.warn('Không tìm thấy tọa độ cho địa điểm: "' + locationName + '"');
                 return null;
             } catch (error) {
-                console.error('Lỗi khi lấy tọa độ cho "' + locationName + '":', error);
+                console.error('Lỗi khi lấy tọa độ:', error);
                 return null;
             }
         }
         
-        function generateNarrationText(data) {
-            const isBattle = data.factions !== undefined;
-            const isLandmark = data.purpose !== undefined && data.architecture !== undefined;
-            const isFigure = (data.achievements !== undefined || data.biography !== undefined) && !isBattle;
-            
-            if (isBattle) {
-                let narration = (currentLanguage === 'vi' ? 'Trận ' : 'The battle of ') + (data.name || (currentLanguage === 'vi' ? 'lịch sử' : 'history')) + ' ';
-                narration += (currentLanguage === 'vi' ? 'diễn ra vào ' : 'took place in ') + (data.time || (currentLanguage === 'vi' ? 'thời gian không xác định' : 'unknown time')) + '. ';
-                if (data.location) {
-                    narration += (currentLanguage === 'vi' ? 'Trận chiến diễn ra tại ' : 'The battle took place at ') + data.location + '. ';
-                }
-                if (data.troops) {
-                    narration += (currentLanguage === 'vi' ? 'Quân số tham chiến: ' : 'Troop numbers: ') + data.troops + '. ';
-                }
-                if (data.tactics) {
-                    narration += (currentLanguage === 'vi' ? 'Chiến thuật được sử dụng: ' : 'Tactics used: ') + data.tactics + '. ';
-                }
-                if (data.casualties) {
-                    narration += (currentLanguage === 'vi' ? 'Thương vong: ' : 'Casualties: ') + data.casualties + '. ';
-                }
-                if (data.heroes && data.heroes.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Anh hùng tiêu biểu: ' : 'Notable heroes: ') + data.heroes.join(', ') + '. ';
-                }
-                if (data.key_locations && data.key_locations.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Các địa điểm quan trọng: ' : 'Key locations: ') + data.key_locations.join(', ') + '. ';
-                }
-                if (data.factions && data.factions.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Các phe tham gia gồm: ' : 'Participating factions: ') + data.factions.join(' và ') + '. ';
-                }
-                if (data.timeline && data.timeline.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Diễn biến chính của trận chiến: ' : 'Main events of the battle: ');
-                    for (let i = 0; i < data.timeline.length; i++) {
-                        narration += (currentLanguage === 'vi' ? 'Sự kiện ' : 'Event ') + (i + 1) + ': ' + data.timeline[i] + '. ';
+        // ==================== CÁC HÀM CÒN THIẾU (BỔ SUNG) ====================
+        
+        // Hàm lấy ảnh từ Wikipedia
+        async function getWikipediaImage(query) {
+            try {
+                const langs = ['vi', 'en'];
+                for (const lang of langs) {
+                    try {
+                        const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageimages&piprop=thumbnail&pithumbsize=600&titles=${encodeURIComponent(query)}`;
+                        const response = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
+                        if (!response.ok) continue;
+                        const data = await response.json();
+                        const pages = data.query?.pages;
+                        if (pages) {
+                            for (const pageId in pages) {
+                                const page = pages[pageId];
+                                if (page.thumbnail?.source) {
+                                    return page.thumbnail.source;
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.warn(`Lỗi lấy ảnh Wikipedia (${lang}):`, e);
                     }
                 }
-                if (data.outcome) {
-                    narration += (currentLanguage === 'vi' ? 'Kết quả: ' : 'Outcome: ') + data.outcome + '. ';
-                }
-                if (data.significance) {
-                    narration += (currentLanguage === 'vi' ? 'Ý nghĩa: ' : 'Historical significance: ') + data.significance + '. ';
-                }
-                return narration;
-            } else if (isLandmark) {
-                let narration = (currentLanguage === 'vi' ? 'Địa danh ' : 'The landmark ') + (data.name || (currentLanguage === 'vi' ? 'lịch sử' : 'historical')) + ' ';
-                narration += (currentLanguage === 'vi' ? 'tại ' : 'at ') + (data.location || (currentLanguage === 'vi' ? 'địa điểm không xác định' : 'unknown location')) + '. ';
-                if (data.build_time) {
-                    narration += (currentLanguage === 'vi' ? 'Được xây dựng vào: ' : 'Built in: ') + data.build_time + '. ';
-                }
-                if (data.purpose) {
-                    narration += (currentLanguage === 'vi' ? 'Mục đích xây dựng: ' : 'Purpose of construction: ') + data.purpose + '. ';
-                }
-                if (data.architecture) {
-                    narration += (currentLanguage === 'vi' ? 'Đặc điểm kiến trúc: ' : 'Architectural features: ') + data.architecture + '. ';
-                }
-                if (data.contents && data.contents.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Các công trình nổi bật bên trong gồm: ' : 'Notable contents inside: ') + data.contents.join(', ') + '. ';
-                }
-                if (data.builders && data.builders.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Những người xây dựng: ' : 'Builders: ') + data.builders.join(', ') + '. ';
-                }
-                if (data.dynasty) {
-                    narration += (currentLanguage === 'vi' ? 'Thuộc triều đại: ' : 'Dynasty: ') + data.dynasty + '. ';
-                }
-                return narration;
-            } else if (isFigure) {
-                let narration = (currentLanguage === 'vi' ? 'Nhân vật ' : 'Historical figure ') + (data.name || (currentLanguage === 'vi' ? 'không xác định' : 'unknown')) + ' ';
-                narration += (currentLanguage === 'vi' ? 'sống vào ' : 'lived in ') + (data.time || (currentLanguage === 'vi' ? 'thời gian không xác định' : 'unknown time')) + '. ';
-                if (data.location) {
-                    narration += (currentLanguage === 'vi' ? 'Nơi sinh hoặc hoạt động chính: ' : 'Place of birth or main activity: ') + data.location + '. ';
-                }
-                if (data.biography) {
-                    narration += (currentLanguage === 'vi' ? 'Tiểu sử: ' : 'Biography: ') + data.biography + '. ';
-                } else if (data.summary) {
-                    narration += (currentLanguage === 'vi' ? 'Tóm tắt tiểu sử: ' : 'Biography summary: ') + data.summary + '. ';
-                }
-                if (data.achievements && data.achievements.length > 0) {
-                    narration += (currentLanguage === 'vi' ? 'Các thành tựu nổi bật: ' : 'Notable achievements: ') + data.achievements.join('; ') + '. ';
-                }
-                if (data.legacy) {
-                    narration += (currentLanguage === 'vi' ? 'Di sản để lại: ' : 'Legacy: ') + data.legacy + '. ';
-                } else if (data.significance) {
-                    narration += (currentLanguage === 'vi' ? 'Ý nghĩa: ' : 'Historical significance: ') + data.significance + '. ';
-                }
-                return narration;
+                return null;
+            } catch (error) {
+                console.error('Lỗi getWikipediaImage:', error);
+                return null;
             }
-            return "";
         }
         
-        function createAudioControls(text, title) {
-            const audioControls = document.createElement('div');
-            audioControls.className = 'audio-controls';
-            audioControls.innerHTML = `
-                <div class="audio-controls-title">
-                    <i class="fas fa-volume-up mr-2"></i>
-                    ${translations[currentLanguage].audio_controls}
-                </div>
-                <div class="audio-controls-buttons">
-                    <button id="play-audio" class="bg-button text-white p-2 rounded-full hover:bg-button/80">
-                        <i class="fas fa-play"></i>
-                    </button>
-                    <button id="pause-audio" class="bg-button text-white p-2 rounded-full hover:bg-button/80" disabled>
-                        <i class="fas fa-pause"></i>
-                    </button>
-                    <button id="stop-audio" class="bg-button text-white p-2 rounded-full hover:bg-button/80">
-                        <i class="fas fa-stop"></i>
-                    </button>
-                    <div class="audio-progress">
-                        <div class="audio-progress-bar"></div>
-                    </div>
-                </div>
-            `;
+        // Tạo container kết quả
+        function createResultContainer(title) {
+            const container = document.createElement('div');
+            container.className = 'result-container';
             
-            const playBtn = audioControls.querySelector('#play-audio');
-            const pauseBtn = audioControls.querySelector('#pause-audio');
-            const stopBtn = audioControls.querySelector('#stop-audio');
-            const progressBar = audioControls.querySelector('.audio-progress-bar');
+            const titleEl = document.createElement('h3');
+            titleEl.className = 'result-title';
+            titleEl.textContent = title;
             
-            playBtn.addEventListener('click', function() {
-                stopSpeech();
-                currentSpeechText = text;
-                speechSynthesisUtterance = new SpeechSynthesisUtterance(text);
-                speechSynthesisUtterance.lang = currentLanguage === 'vi' ? 'vi-VN' : 'en-US';
-                speechSynthesisUtterance.rate = 0.9;
-                
-                playBtn.disabled = true;
-                pauseBtn.disabled = false;
-                stopBtn.disabled = false;
-                
-                let startTime = Date.now();
-                const totalDuration = text.length / 10;
-                speechProgressInterval = setInterval(function() {
-                    const elapsed = (Date.now() - startTime) / 1000;
-                    const progress = Math.min(elapsed / totalDuration, 1) * 100;
-                    progressBar.style.width = progress + '%';
-                    if (progress >= 100) {
-                        stopSpeech();
-                    }
-                }, 100);
-                
-                speechSynthesisUtterance.onend = function() {
-                    stopSpeech();
-                };
-                
-                window.speechSynthesis.speak(speechSynthesisUtterance);
-                isSpeaking = true;
+            const closeBtn = document.createElement('span');
+            closeBtn.className = 'close-btn';
+            closeBtn.innerHTML = '&times;';
+            closeBtn.addEventListener('click', () => {
+                stopSpeechForNewAction();
+                container.remove();
             });
             
-            pauseBtn.addEventListener('click', function() {
-                if (isSpeaking) {
-                    window.speechSynthesis.pause();
+            const content = document.createElement('div');
+            content.className = 'result-content';
+            
+            container.appendChild(titleEl);
+            container.appendChild(closeBtn);
+            container.appendChild(content);
+            
+            return container;
+        }
+        
+        // Tạo container ảnh
+        function createImageContainer(title, imageUrl) {
+            const container = document.createElement('div');
+            container.className = 'image-container';
+            
+            const img = document.createElement('img');
+            img.className = 'image-content';
+            img.src = imageUrl;
+            img.alt = title;
+            img.loading = 'lazy';
+            
+            const titleEl = document.createElement('div');
+            titleEl.className = 'image-title';
+            titleEl.textContent = translations[currentLanguage].picture + ': ' + title;
+            
+            container.appendChild(titleEl);
+            container.appendChild(img);
+            
+            container.addEventListener('click', () => {
+                container.classList.toggle('expanded');
+            });
+            
+            return container;
+        }
+        
+        // Tạo container mindmap
+        function createMindmapContainerSieuNgau(title, mindmapTitle) {
+            const container = document.createElement('div');
+            container.className = 'mindmap-sieu-ngau';
+            
+            const titleBar = document.createElement('div');
+            titleBar.className = 'mindmap-title';
+            titleBar.innerHTML = `<span>${mindmapTitle}</span>`;
+            
+            const controls = document.createElement('div');
+            controls.className = 'mindmap-controls';
+            titleBar.appendChild(controls);
+            
+            const content = document.createElement('div');
+            content.className = 'mindmap-content';
+            
+            const mindmapContainer = document.createElement('div');
+            mindmapContainer.className = 'mindmap-container';
+            content.appendChild(mindmapContainer);
+            
+            container.appendChild(titleBar);
+            container.appendChild(content);
+            
+            container.addEventListener('click', function(e) {
+                if (e.target.closest('.control-btn')) return;
+                container.classList.toggle('expanded');
+                setTimeout(() => {
+                    const svg = mindmapContainer.querySelector('svg');
+                    if (svg && window.markmap) {
+                        const mm = window.markmap.Markmap.getInstance?.(mindmapContainer) || null;
+                        if (mm) mm.fit();
+                    }
+                }, 100);
+            });
+            
+            return container;
+        }
+        
+        // Render markmap (ĐÃ SỬA LỖI color is not a function)
+        async function renderMarkmap(container, markdown, query) {
+            const mindmapContainer = container.querySelector('.mindmap-container');
+            if (!mindmapContainer) return;
+            
+            try {
+                const { Markmap } = window.markmap;
+                mindmapContainer.innerHTML = '';
+                
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.style.width = '100%';
+                svg.style.height = '100%';
+                mindmapContainer.appendChild(svg);
+                
+                // SỬA LỖI: color phải là một hàm
+                const mm = Markmap.create(svg, {
+                    autoFit: true,
+                    color: (node) => {
+                        const palette = ['#d32f2f', '#b71c1c', '#f44336', '#e57373'];
+                        const depth = node?.depth ?? 0;
+                        return palette[depth % palette.length];
+                    },
+                    duration: 300,
+                    maxWidth: 300,
+                    paddingX: 16,
+                    spacingVertical: 10,
+                    spacingHorizontal: 80,
+                    initialExpandLevel: 3
+                });
+                
+                const { root } = transformer.transform(markdown);
+                mm.setData(root);
+                mm.fit();
+                
+                container._markmapInstance = mm;
+                container._markmapContainer = mindmapContainer;
+                
+            } catch (error) {
+                console.error('Lỗi renderMarkmap:', error);
+                mindmapContainer.innerHTML = '<div style="padding:20px;text-align:center;color:#999;">Không thể tạo sơ đồ tư duy</div>';
+            }
+        }
+        
+        // Tạo markdown cho trận chiến
+        function generateBattleMarkdown(data) {
+            let md = `# ${data.name || 'Trận chiến'}\n\n`;
+            
+            md += `## Thông tin cơ bản\n`;
+            md += `- Thời gian: ${data.time || 'Không xác định'}\n`;
+            md += `- Địa điểm: ${data.location || 'Không xác định'}\n`;
+            if (data.troops) md += `- Quân số: ${data.troops}\n`;
+            if (data.tactics) md += `- Chiến thuật: ${data.tactics}\n`;
+            if (data.casualties) md += `- Thương vong: ${data.casualties}\n`;
+            md += `\n`;
+            
+            if (data.factions && data.factions.length > 0) {
+                md += `## Các phe tham chiến\n`;
+                data.factions.forEach(f => {
+                    md += `- ${f}`;
+                    if (data.commanders && data.commanders[f]) {
+                        md += ` (Chỉ huy: ${data.commanders[f]})`;
+                    }
+                    md += `\n`;
+                });
+                md += `\n`;
+            }
+            
+            if (data.heroes && data.heroes.length > 0) {
+                md += `## Anh hùng\n`;
+                data.heroes.forEach(h => { md += `- ${h}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.key_locations && data.key_locations.length > 0) {
+                md += `## Địa điểm quan trọng\n`;
+                data.key_locations.forEach(l => { md += `- ${l}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.timeline && data.timeline.length > 0) {
+                md += `## Diễn biến\n`;
+                data.timeline.forEach((t, i) => { md += `- Sự kiện ${i + 1}: ${t}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.outcome) md += `## Kết quả\n- ${data.outcome}\n\n`;
+            if (data.significance) md += `## Ý nghĩa\n- ${data.significance}\n\n`;
+            
+            return md;
+        }
+        
+        // Tạo markdown cho nhân vật
+        function generateFigureMarkdown(data) {
+            let md = `# ${data.name || 'Nhân vật'}\n\n`;
+            
+            md += `## Thông tin cơ bản\n`;
+            md += `- Thời gian sống: ${data.time || 'Không xác định'}\n`;
+            md += `- Nơi sinh: ${data.location || 'Không xác định'}\n\n`;
+            
+            if (data.biography) {
+                md += `## Tiểu sử\n- ${data.biography}\n\n`;
+            }
+            
+            if (data.family && data.family.length > 0) {
+                md += `## Gia đình\n`;
+                data.family.forEach(f => { md += `- ${f}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.education && data.education.length > 0) {
+                md += `## Học vấn\n`;
+                data.education.forEach(e => { md += `- ${e}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.career && data.career.length > 0) {
+                md += `## Sự nghiệp\n`;
+                data.career.forEach(c => { md += `- ${c}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.achievements && data.achievements.length > 0) {
+                md += `## Thành tựu\n`;
+                data.achievements.forEach(a => { md += `- ${a}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.quotes && data.quotes.length > 0) {
+                md += `## Câu nói\n`;
+                data.quotes.forEach(q => { md += `- "${q}"\n`; });
+                md += `\n`;
+            }
+            
+            if (data.legacy) md += `## Di sản\n- ${data.legacy}\n\n`;
+            
+            return md;
+        }
+        
+        // Tạo markdown cho địa danh
+        function generateLandmarkMarkdown(data) {
+            let md = `# ${data.name || 'Địa danh'}\n\n`;
+            
+            md += `## Thông tin cơ bản\n`;
+            md += `- Địa điểm: ${data.location || 'Không xác định'}\n`;
+            if (data.build_time) md += `- Thời gian xây: ${data.build_time}\n`;
+            if (data.dynasty) md += `- Triều đại: ${data.dynasty}\n`;
+            md += `\n`;
+            
+            if (data.purpose) md += `## Mục đích\n- ${data.purpose}\n\n`;
+            if (data.architecture) md += `## Kiến trúc\n- ${data.architecture}\n\n`;
+            
+            if (data.contents && data.contents.length > 0) {
+                md += `## Nội dung\n`;
+                data.contents.forEach(c => { md += `- ${c}\n`; });
+                md += `\n`;
+            }
+            
+            if (data.builders && data.builders.length > 0) {
+                md += `## Người xây dựng\n`;
+                data.builders.forEach(b => { md += `- ${b}\n`; });
+                md += `\n`;
+            }
+            
+            return md;
+        }
+        
+        // Tạo nội dung thuyết minh (text-to-speech)
+        function generateNarrationText(data) {
+            let text = '';
+            
+            if (data.name) text += `${data.name}. `;
+            
+            if (data.time) text += `Thời gian: ${data.time}. `;
+            if (data.location) text += `Địa điểm: ${data.location}. `;
+            
+            if (data.biography) text += `Tiểu sử: ${data.biography}. `;
+            else if (data.summary) text += `Tóm tắt: ${data.summary}. `;
+            
+            if (data.purpose) text += `Mục đích: ${data.purpose}. `;
+            if (data.architecture) text += `Kiến trúc: ${data.architecture}. `;
+            
+            if (data.troops) text += `Quân số: ${data.troops}. `;
+            if (data.tactics) text += `Chiến thuật: ${data.tactics}. `;
+            if (data.casualties) text += `Thương vong: ${data.casualties}. `;
+            
+            if (data.outcome) text += `Kết quả: ${data.outcome}. `;
+            if (data.significance) text += `Ý nghĩa: ${data.significance}. `;
+            if (data.legacy) text += `Di sản: ${data.legacy}. `;
+            
+            return text.trim();
+        }
+        
+        // Tạo controls âm thanh
+        function createAudioControls(narrationText, title) {
+            const container = document.createElement('div');
+            container.className = 'audio-controls';
+            
+            const titleEl = document.createElement('div');
+            titleEl.className = 'audio-controls-title';
+            titleEl.innerHTML = `<i class="fas fa-volume-up"></i> ${translations[currentLanguage].audio_controls}`;
+            
+            const buttonsDiv = document.createElement('div');
+            buttonsDiv.className = 'audio-controls-buttons';
+            
+            const playBtn = document.createElement('button');
+            playBtn.title = translations[currentLanguage].play_audio;
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            
+            const stopBtn = document.createElement('button');
+            stopBtn.title = translations[currentLanguage].stop_audio;
+            stopBtn.innerHTML = '<i class="fas fa-stop"></i>';
+            
+            const progress = document.createElement('div');
+            progress.className = 'audio-progress';
+            const progressBar = document.createElement('div');
+            progressBar.className = 'audio-progress-bar';
+            progress.appendChild(progressBar);
+            
+            buttonsDiv.appendChild(playBtn);
+            buttonsDiv.appendChild(stopBtn);
+            buttonsDiv.appendChild(progress);
+            
+            container.appendChild(titleEl);
+            container.appendChild(buttonsDiv);
+            
+            let utterance = null;
+            
+            playBtn.addEventListener('click', function() {
+                stopSpeechForNewAction();
+                if (!narrationText) return;
+                
+                utterance = new SpeechSynthesisUtterance(narrationText);
+                utterance.lang = currentLanguage === 'vi' ? 'vi-VN' : 'en-US';
+                utterance.rate = 1.0;
+                utterance.pitch = 1.0;
+                
+                const startTime = Date.now();
+                const estimatedDuration = Math.max(2000, narrationText.length * 80);
+                
+                if (speechProgressInterval) clearInterval(speechProgressInterval);
+                speechProgressInterval = setInterval(() => {
+                    const elapsed = Date.now() - startTime;
+                    const pct = Math.min(100, (elapsed / estimatedDuration) * 100);
+                    progressBar.style.width = pct + '%';
+                }, 100);
+                
+                utterance.onend = function() {
                     isSpeaking = false;
-                    playBtn.disabled = false;
-                    pauseBtn.disabled = true;
+                    progressBar.style.width = '0%';
                     if (speechProgressInterval) {
                         clearInterval(speechProgressInterval);
                         speechProgressInterval = null;
                     }
-                }
+                };
+                
+                utterance.onerror = function() {
+                    isSpeaking = false;
+                    progressBar.style.width = '0%';
+                    if (speechProgressInterval) {
+                        clearInterval(speechProgressInterval);
+                        speechProgressInterval = null;
+                    }
+                };
+                
+                window.speechSynthesis.cancel();
+                window.speechSynthesis.speak(utterance);
+                isSpeaking = true;
             });
             
-            stopBtn.addEventListener('click', stopSpeech);
-            
-            return audioControls;
-        }
-        
-        function createResultContainer(title) {
-            const container = document.createElement('div');
-            container.className = 'result-container';
-            container.innerHTML = `
-                <div class="result-title">
-                    <span>${title}</span>
-                    <span class="close-btn" onclick="this.parentElement.parentElement.remove();">
-                        <i class="fas fa-times"></i>
-                    </span>
-                </div>
-                <div class="result-content mt-4"></div>
-            `;
-            return container;
-        }
-        
-        function createImageContainer(title, imageUrl) {
-            const container = document.createElement('div');
-            container.className = 'image-container';
-            container.innerHTML = `
-                <div class="image-title relative">
-                    ${translations[currentLanguage].picture}: ${title}
-                </div>
-                <img src="${imageUrl}" alt="${title}" class="image-content" />
-            `;
-            
-            const imgElement = container.querySelector('.image-content');
-            imgElement.addEventListener('click', function(e) {
-                e.stopPropagation();
-                container.classList.toggle('expanded');
-                if (container.classList.contains('expanded')) {
-                    toggleCloseButtons(true);
-                    toggleUIElements(true);
-                } else {
-                    toggleCloseButtons(false);
-                    toggleUIElements(false);
-                }
-            });
-            
-            container.addEventListener('click', function(e) {
-                if (container.classList.contains('expanded') && e.target === container) {
-                    container.classList.remove('expanded');
-                    toggleCloseButtons(false);
-                    toggleUIElements(false);
+            stopBtn.addEventListener('click', function() {
+                window.speechSynthesis.cancel();
+                isSpeaking = false;
+                progressBar.style.width = '0%';
+                if (speechProgressInterval) {
+                    clearInterval(speechProgressInterval);
+                    speechProgressInterval = null;
                 }
             });
             
             return container;
         }
         
-        function createMindmapContainerSieuNgau(title, mindmapTitle) {
-            const mindmapDiv = document.createElement('div');
-            mindmapDiv.className = 'mindmap-sieu-ngau';
-            
-            mindmapDiv.innerHTML = `
-                <div class="mindmap-title">
-                    <span>${mindmapTitle}: ${title}</span>
-                    <div class="mindmap-controls mindmap-controls-hidden">
-                        <button class="control-btn zoom-in" title="${translations[currentLanguage].zoom_in}">
-                            <i class="fas fa-search-plus"></i>
-                        </button>
-                        <button class="control-btn zoom-out" title="${translations[currentLanguage].zoom_out}">
-                            <i class="fas fa-search-minus"></i>
-                        </button>
-                    </div>
-                </div>
-                <div class="mindmap-content">
-                    <div class="loading-mindmap">${translations[currentLanguage].loading_info}</div>
-                </div>
-            `;
-            
-            mindmapDiv.addEventListener('click', function(e) {
-                if (e.target === this || (e.target.closest('.mindmap-title') && !e.target.closest('.control-btn'))) {
-                    mindmapDiv.classList.toggle('expanded');
-                    
-                    if (mindmapDiv.classList.contains('expanded')) {
-                        toggleCloseButtons(true);
-                        toggleUIElements(true);
-                        const controls = mindmapDiv.querySelector('.mindmap-controls');
-                        if (controls) {
-                            controls.classList.remove('mindmap-controls-hidden');
-                        }
-                    } else {
-                        toggleCloseButtons(false);
-                        toggleUIElements(false);
-                        const controls = mindmapDiv.querySelector('.mindmap-controls');
-                        if (controls) {
-                            controls.classList.add('mindmap-controls-hidden');
-                        }
-                    }
-                    
-                    setTimeout(function() {
-                        if (mindmapDiv.mm) {
-                            mindmapDiv.mm.fit();
-                        }
-                    }, 50);
-                }
-            });
-            
-            return mindmapDiv;
-        }
-        
-        // CÁC HÀM generateBattleMarkdown, generateFigureMarkdown, generateLandmarkMarkdown vẫn giữ nguyên nội dung
-        // nhưng sẽ bị truncate trước khi render, nên các phần text dài sẽ tự động bị cắt xuống 50 ký tự
-        
-        function generateBattleMarkdown(battleData) {
-            function safeText(text) {
-                if (!text) return "";
-                return text.toString()
-                    .replace(/\n/g, " ")
-                    .replace(/\s+/g, " ")
-                    .trim();
-            }
-            
-            let markdown = '# ⚔️ ' + (safeText(battleData.name) || (currentLanguage === 'vi' ? 'TRẬN CHIẾN' : 'BATTLE')) + '\n';
-            
-            if (battleData.time) {
-                markdown += '\n## ⏰ ' + translations[currentLanguage].battle_time + '\n';
-                markdown += '- ' + safeText(battleData.time) + '\n';
-            }
-            
-            if (battleData.location) {
-                markdown += '\n## 📍 ' + translations[currentLanguage].battle_location + '\n';
-                markdown += '- ' + safeText(battleData.location) + '\n';
-            }
-            
-            if (battleData.troops) {
-                markdown += '\n## ⚔️ ' + translations[currentLanguage].battle_troops + '\n';
-                markdown += '- ' + safeText(battleData.troops) + '\n';
-            }
-            
-            if (battleData.tactics) {
-                markdown += '\n## 🎯 ' + translations[currentLanguage].battle_tactics + '\n';
-                markdown += '- ' + safeText(battleData.tactics) + '\n';
-            }
-            
-            if (battleData.casualties) {
-                markdown += '\n## 💔 ' + translations[currentLanguage].battle_casualties + '\n';
-                markdown += '- ' + safeText(battleData.casualties) + '\n';
-            }
-            
-            if (battleData.heroes && battleData.heroes.length > 0) {
-                markdown += '\n## 🦸 ' + translations[currentLanguage].battle_heroes + '\n';
-                const heroCount = Math.min(5, battleData.heroes.length);
-                for (let i = 0; i < heroCount; i++) {
-                    markdown += '- ✨ ' + safeText(battleData.heroes[i]) + '\n';
-                }
-            }
-            
-            if (battleData.key_locations && battleData.key_locations.length > 0) {
-                markdown += '\n## 🏰 ' + translations[currentLanguage].key_locations + '\n';
-                const locCount = Math.min(5, battleData.key_locations.length);
-                for (let i = 0; i < locCount; i++) {
-                    markdown += '- 📍 ' + safeText(battleData.key_locations[i]) + '\n';
-                }
-            }
-            
-            if (battleData.factions && battleData.factions.length > 0) {
-                markdown += '\n## ⚔️ ' + translations[currentLanguage].battle_factions + '\n';
-                for (let i = 0; i < battleData.factions.length; i++) {
-                    const faction = battleData.factions[i];
-                    markdown += '- ' + safeText(faction) + '\n';
-                    if (battleData.commanders && battleData.commanders[faction]) {
-                        markdown += '  - 👑 ' + safeText(battleData.commanders[faction]) + '\n';
-                    }
-                }
-            }
-            
-            if (battleData.outcome) {
-                markdown += '\n## 🏆 ' + translations[currentLanguage].battle_outcome + '\n';
-                markdown += '- ' + safeText(battleData.outcome) + '\n';
-            }
-            
-            if (battleData.significance) {
-                markdown += '\n## 🌟 ' + translations[currentLanguage].battle_significance + '\n';
-                markdown += '- ' + safeText(battleData.significance) + '\n';
-            }
-            
-            return markdown;
-        }
-        
-        function generateFigureMarkdown(figureData) {
-            function safeText(text) {
-                if (!text) return "";
-                return text.toString()
-                    .replace(/\n/g, " ")
-                    .replace(/\s+/g, " ")
-                    .trim();
-            }
-            
-            let markdown = '# 👑 ' + (safeText(figureData.name) || (currentLanguage === 'vi' ? 'NHÂN VẬT' : 'FIGURE')) + '\n';
-            
-            if (figureData.time) {
-                markdown += '\n## ⏰ ' + translations[currentLanguage].battle_time + '\n';
-                markdown += '- ' + safeText(figureData.time) + '\n';
-            }
-            
-            if (figureData.location) {
-                markdown += '\n## 📍 ' + translations[currentLanguage].birth_place + '\n';
-                markdown += '- ' + safeText(figureData.location) + '\n';
-            }
-            
-            if (figureData.biography) {
-                markdown += '\n## 📖 ' + translations[currentLanguage].biography + '\n';
-                markdown += '- ' + safeText(figureData.biography) + '\n';
-            } else if (figureData.summary) {
-                markdown += '\n## 📝 ' + translations[currentLanguage].battle_summary + '\n';
-                markdown += '- ' + safeText(figureData.summary) + '\n';
-            }
-            
-            if (figureData.family && figureData.family.length > 0) {
-                markdown += '\n## 👨‍👩‍👧‍👦 ' + translations[currentLanguage].family + '\n';
-                const familyCount = Math.min(5, figureData.family.length);
-                for (let i = 0; i < familyCount; i++) {
-                    markdown += '- ' + safeText(figureData.family[i]) + '\n';
-                }
-            }
-            
-            if (figureData.education && figureData.education.length > 0) {
-                markdown += '\n## 🎓 ' + translations[currentLanguage].education + '\n';
-                const eduCount = Math.min(5, figureData.education.length);
-                for (let i = 0; i < eduCount; i++) {
-                    markdown += '- ' + safeText(figureData.education[i]) + '\n';
-                }
-            }
-            
-            if (figureData.career && figureData.career.length > 0) {
-                markdown += '\n## 💼 ' + translations[currentLanguage].career + '\n';
-                const careerCount = Math.min(5, figureData.career.length);
-                for (let i = 0; i < careerCount; i++) {
-                    markdown += '- ' + safeText(figureData.career[i]) + '\n';
-                }
-            }
-            
-            if (figureData.achievements && figureData.achievements.length > 0) {
-                markdown += '\n## 🏆 ' + translations[currentLanguage].battle_achievements + '\n';
-                const achievementCount = Math.min(5, figureData.achievements.length);
-                for (let i = 0; i < achievementCount; i++) {
-                    markdown += '- ✨ ' + safeText(figureData.achievements[i]) + '\n';
-                }
-            }
-            
-            if (figureData.quotes && figureData.quotes.length > 0) {
-                markdown += '\n## 💬 ' + translations[currentLanguage].quotes + '\n';
-                const quoteCount = Math.min(3, figureData.quotes.length);
-                for (let i = 0; i < quoteCount; i++) {
-                    markdown += '- "' + safeText(figureData.quotes[i]) + '"\n';
-                }
-            }
-            
-            if (figureData.legacy) {
-                markdown += '\n## 🏛️ ' + translations[currentLanguage].legacy + '\n';
-                markdown += '- ' + safeText(figureData.legacy) + '\n';
-            } else if (figureData.significance) {
-                markdown += '\n## 🌟 ' + translations[currentLanguage].battle_significance + '\n';
-                markdown += '- ' + safeText(figureData.significance) + '\n';
-            }
-            
-            return markdown;
-        }
-        
-        function generateLandmarkMarkdown(landmarkData) {
-            function safeText(text) {
-                if (!text) return "";
-                return text.toString()
-                    .replace(/\n/g, " ")
-                    .replace(/\s+/g, " ")
-                    .trim();
-            }
-            
-            let markdown = '# 🏰 ' + (safeText(landmarkData.name) || (currentLanguage === 'vi' ? 'ĐỊA DANH' : 'LANDMARK')) + '\n';
-            
-            if (landmarkData.location) {
-                markdown += '\n## 📍 ' + translations[currentLanguage].battle_location + '\n';
-                markdown += '- ' + safeText(landmarkData.location) + '\n';
-            }
-            
-            if (landmarkData.build_time) {
-                markdown += '\n## ⏳ ' + translations[currentLanguage].landmark_build_time + '\n';
-                markdown += '- ' + safeText(landmarkData.build_time) + '\n';
-            }
-            
-            if (landmarkData.purpose) {
-                markdown += '\n## 🎯 ' + (currentLanguage === 'vi' ? 'Mục đích' : 'Purpose') + '\n';
-                markdown += '- ' + safeText(landmarkData.purpose) + '\n';
-            }
-            
-            if (landmarkData.architecture) {
-                markdown += '\n## 🏛️ ' + (currentLanguage === 'vi' ? 'Kiến trúc' : 'Architecture') + '\n';
-                markdown += '- ' + safeText(landmarkData.architecture) + '\n';
-            }
-            
-            if (landmarkData.dynasty) {
-                markdown += '\n## 👑 ' + (currentLanguage === 'vi' ? 'Triều đại' : 'Dynasty') + '\n';
-                markdown += '- ' + safeText(landmarkData.dynasty) + '\n';
-            }
-            
-            if (landmarkData.builders && landmarkData.builders.length > 0) {
-                markdown += '\n## 👷 ' + (currentLanguage === 'vi' ? 'Người xây dựng' : 'Builders') + '\n';
-                const builderCount = Math.min(3, landmarkData.builders.length);
-                for (let i = 0; i < builderCount; i++) {
-                    markdown += '- ✨ ' + safeText(landmarkData.builders[i]) + '\n';
-                }
-            }
-            
-            if (landmarkData.contents && landmarkData.contents.length > 0) {
-                markdown += '\n## 📦 ' + (currentLanguage === 'vi' ? 'Nội dung' : 'Contents') + '\n';
-                const contentCount = Math.min(3, landmarkData.contents.length);
-                for (let i = 0; i < contentCount; i++) {
-                    markdown += '- 📜 ' + safeText(landmarkData.contents[i]) + '\n';
-                }
-            }
-            
-            return markdown;
-        }
-        
-        async function renderMarkmap(container, markdown, query) {
-            try {
-                const contentDiv = container.querySelector('.mindmap-content');
-                if (!contentDiv) {
-                    return;
-                }
-                
-                const mindmapContainer = document.createElement('div');
-                mindmapContainer.className = 'mindmap-container';
-                mindmapContainer.id = 'mindmap-' + Math.random().toString(36).substr(2, 9);
-                contentDiv.innerHTML = '';
-                contentDiv.appendChild(mindmapContainer);
-                
-                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                svg.setAttribute('width', '100%');
-                svg.setAttribute('height', '100%');
-                mindmapContainer.appendChild(svg);
-                
-                const { root } = transformer.transform(markdown);
-                const { Markmap } = window.markmap;
-                const mm = Markmap.create(svg, {
-                    duration: 500,
-                    nodeMinHeight: 16,
-                    spacingVertical: 5,
-                    spacingHorizontal: 80,
-                    autoFit: true,
-                    fitRatio: 0.95,
-                }, root);
-                
-                container.mm = mm;
-                
-                const zoomInBtn = container.querySelector('.zoom-in');
-                const zoomOutBtn = container.querySelector('.zoom-out');
-                
-                if (zoomInBtn) {
-                    zoomInBtn.addEventListener('click', function(e) {
-                        e.stopPropagation();
-                        if (container.mm) {
-                            container.mm.rescale(1.2);
-                        }
-                    });
-                }
-                
-                if (zoomOutBtn) {
-                    zoomOutBtn.addEventListener('click', function(e) {
-                        e.stopPropagation();
-                        if (container.mm) {
-                            container.mm.rescale(0.8);
-                        }
-                    });
-                }
-                
-                setTimeout(function() {
-                    mm.fit();
-                    
-                    const rootNode = svg.querySelector('.markmap-node');
-                    if (rootNode) {
-                        rootNode.classList.add('root-node');
-                    }
-                }, 100);
-            } catch (error) {
-                console.error("Lỗi render markmap:", error);
-                const contentDiv = container.querySelector('.mindmap-content');
-                if (contentDiv) {
-                    contentDiv.innerHTML = '<div class="mindmap-error">' + translations[currentLanguage].processing_error + '</div>';
-                }
-            }
-        }
-        
+        // Thêm message vào UI (cho general query)
         function addMessageToUI(role, content) {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = 'mb-4 ' + (role === 'user' ? 'text-right' : 'text-left');
-            const bubbleClass = role === 'user'
-                ? 'bg-card text-primary rounded-tr-none border border-custom'
-                : 'bg-card text-primary rounded-tl-none border border-custom';
-                
-            let translatedContent = content;
-            if (content.includes("Xin lỗi, tôi chỉ trả lời các câu hỏi liên quan đến")) {
-                translatedContent = translations[currentLanguage].non_history_error;
-            } else if (content.includes("Lỗi tải dữ liệu bản đồ")) {
-                translatedContent = translations[currentLanguage].map_error;
-            } else if (content.includes("Lỗi khi xử lý yêu cầu")) {
-                translatedContent = translations[currentLanguage].processing_error;
-            } else {
-                translatedContent = formatMessage(content);
-            }
-            
-            messageDiv.innerHTML = `
-                <div class="inline-block max-w-[85%] rounded-xl p-4 ${bubbleClass} relative">
-                    <div class="message-content">${translatedContent}</div>
-                    ${role === 'assistant' ? `
-                    <span class="close-btn" onclick="this.parentElement.parentElement.remove()">
-                        <i class="fas fa-times"></i>
-                    </span>
-                    ` : ''}
-                </div>
-            `;
-            
-            resultMessages.appendChild(messageDiv);
-            scrollToTop();
+            const div = document.createElement('div');
+            div.className = 'message-content';
+            const formatted = content
+                .replace(/\n/g, '<br>')
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g, '<em>$1</em>');
+            div.innerHTML = formatted;
+            resultMessages.appendChild(div);
         }
         
-        function formatMessage(content) {
-            if (!content) return '';
-            
-            let formatted = content.replace(/```([\w]*)\n([\s\S]*?)```/g, function(match, lang, code) {
-                const langDisplay = lang ? lang : 'text';
-                return '<div class="code-block">' +
-                    '<div class="code-header flex justify-between items-center px-3 py-2 bg-card text-accent text-xs rounded-t-md border border-custom">' +
-                    '<span>' + langDisplay + '</span>' +
-                    '<button class="copy-code-btn hover:text-accent" onclick="copyToClipboard(this)" data-code="' + encodeURIComponent(code.trim()) + '">' +
-                    '<i class="fas fa-copy mr-1"></i> <span>' + (currentLanguage === 'vi' ? 'Sao chép' : 'Copy') + '</span>' +
-                    '</button>' +
-                    '</div>' +
-                    '<pre><code class="language-' + (lang || 'text') + '">' + escapeHtml(code.trim()) + '</code></pre>' +
-                    '</div>';
-            });
-            
-            formatted = formatted.replace(/\*\*([^*]+)\*\*/g, '<strong class="text-accent">$1</strong>');
-            formatted = formatted.replace(/\*([^*]+)\*/g, '<em class="text-accent">$1</em>');
-            formatted = formatted.replace(/`([^`]+)`/g, '<code class="bg-card px-1 py-0.5 rounded text-accent border border-custom">$1</code>');
-            
-            const paragraphs = formatted.split('\n\n');
-            let result = '';
-            for (let i = 0; i < paragraphs.length; i++) {
-                const paragraph = paragraphs[i];
-                if (paragraph.trim().startsWith('<') && paragraph.trim().endsWith('>')) {
-                    result += paragraph;
-                } else {
-                    result += '<p>' + paragraph + '</p>';
-                }
-            }
-            formatted = result;
-            formatted = formatted.replace(/\n(?![<])/g, '<br>');
-            
-            return formatted;
-        }
-        
-        function escapeHtml(text) {
-            const map = {
-                '&': '&amp;',
-                '<': '&lt;',
-                '>': '&gt;',
-                '"': '&quot;',
-                "'": '&#039;'
-            };
-            return text.replace(/[&<>"']/g, function(m) { return map[m]; });
-        }
-        
+        // Cuộn lên đầu
         function scrollToTop() {
-            setTimeout(function() {
-                const contentContainer = document.querySelector('.content-container');
-                if (contentContainer) {
-                    contentContainer.scrollTop = 0;
-                }
-            }, 100);
-        }
-        
-        function copyToClipboard(button) {
-            const code = decodeURIComponent(button.getAttribute('data-code'));
-            navigator.clipboard.writeText(code).then(function() {
-                const originalText = button.innerHTML;
-                button.innerHTML = '<i class="fas fa-check mr-1"></i> ' + (currentLanguage === 'vi' ? 'Đã sao chép' : 'Copied');
-                setTimeout(function() {
-                    button.innerHTML = originalText;
-                }, 2000);
-            });
-        }
-        
-        async function getWikipediaImage(query) {
-            try {
-                const lang = currentLanguage === 'vi' ? 'vi' : 'en';
-                const searchUrl = 'https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&format=json&origin=*';
-                const searchResponse = await fetch(searchUrl);
-                const searchData = await searchResponse.json();
-                
-                if (searchData.query.search.length === 0) {
-                    console.warn('Không tìm thấy bài viết Wikipedia cho "' + query + '"');
-                    return null;
-                }
-                
-                const title = searchData.query.search[0].title;
-                const imageUrl = 'https://' + lang + '.wikipedia.org/w/api.php?action=query&titles=' + encodeURIComponent(title) + '&prop=pageimages&format=json&pithumbsize=800&origin=*';
-                const imageResponse = await fetch(imageUrl);
-                const imageData = await imageResponse.json();
-                
-                const pages = imageData.query.pages;
-                const pageId = Object.keys(pages)[0];
-                const imageInfo = pages[pageId].thumbnail;
-                
-                return imageInfo ? imageInfo.source : null;
-            } catch (error) {
-                console.error('Lỗi khi lấy ảnh từ Wikipedia:', error);
-                return null;
+            const contentContainer = document.querySelector('.content-container');
+            if (contentContainer) {
+                contentContainer.scrollTop = 0;
             }
         }
         
-        toggleBordersBtn.addEventListener('click', () => {
-            layers.borders = !layers.borders;
-            toggleBordersBtn.classList.toggle('active', layers.borders);
-            if (currentGeoJSON) {
-                if (!viewToggle.checked) {
-                    renderBorders(currentGeoJSON, availableYears[currentYearIndex].year);
-                } else if (viewToggle.checked) {
-                    render2DPolygons(currentGeoJSON);
-                }
-            }
-        });
-        
-        viewToggle.addEventListener('change', function() {
-            const is2D = this.checked;
-            
-            clearMarkerForNewAction();
-            
-            if (is2D) {
-                globeContainer.style.display = 'none';
-                map2dContainer.style.display = 'block';
-                init2DMap();
-                if (currentGeoJSON) render2DPolygons(currentGeoJSON);
-                if (map2d) map2d.setView([20, 105], 4);
-            } else {
-                globeContainer.style.display = 'block';
-                map2dContainer.style.display = 'none';
-                if (globe && currentGeoJSON) renderBorders(currentGeoJSON, availableYears[currentYearIndex].year);
-            }
-        });
-        
-        async function initGlobe() {
-            window.addEventListener('resize', function() {
-                if (globe) {
-                    globe.width(window.innerWidth);
-                    globe.height(window.innerHeight);
-                }
-            });
-            
-            globe = Globe()
-                .globeImageUrl('//unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
-                .bumpImageUrl('//unpkg.com/three-globe/example/img/earth-topology.png')
-                .backgroundImageUrl('//unpkg.com/three-globe/example/img/night-sky.png')
-                .showAtmosphere(true)
-                .atmosphereColor('#3a7bd5')
-                .atmosphereAltitude(0.25)
-                .polygonsData([])
-                .polygonAltitude(0.01)
-                .polygonCapColor(function(d) { return d.color || 'rgba(100, 100, 100, 0.9)'; })
-                .polygonSideColor(function() { return 'rgba(100, 100, 100, 1)'; })
-                .polygonStrokeColor(function() { return '#fff'; })
-                .polygonLabel(function(d) { 
-                    let name = d.properties?.NAME || d.properties?.SUBJECTO || 'Không xác định';
-                    return '<div class="territory-tooltip">' + name + '</div>';
-                })
-                .onPolygonClick(handleTerritoryClick)
-                .labelsData([])
-                .labelText(function(d) { return d.name; })
-                .labelSize(1.2)
-                .labelColor(function() { return 'rgba(255, 255, 255, 0.9)'; })
-                .labelResolution(2)
-                .labelAltitude(0.02)
-                (document.getElementById('globeContainer'));
-            
-            globe.pointOfView({ lat: 20, lng: 105, altitude: 2.5 });
-            
-            await loadYearDebounced(availableYears.length - 1);
-            
-            setupGlobeControls();
-        }
-        
-        document.addEventListener('DOMContentLoaded', initApp);
-        window.copyToClipboard = copyToClipboard;
-        window.toggleSidebarNew = toggleSidebarNew;
-        
-        function isCountryQuery(query) {
-            const countryKeywords = ['quốc gia', 'đất nước', 'vương quốc', 'đế chế', 'lãnh thổ', 'vùng'];
-            const lowerQuery = query.toLowerCase();
-            for (let i = 0; i < countryKeywords.length; i++) {
-                if (lowerQuery.includes(countryKeywords[i])) return true;
-            }
-            return false;
-        }
-        
-        function extractCountryName(query) {
-            const commonCountries = ['Việt Nam', 'Pháp', 'Mỹ', 'Trung Quốc', 'Nhật Bản', 'Anh', 'Đức', 'Nga', 'Ấn Độ'];
-            for (let i = 0; i < commonCountries.length; i++) {
-                if (query.includes(commonCountries[i])) {
-                    return commonCountries[i];
-                }
-            }
-            return null;
-        }
-        
-        function isBattleQuery(query) {
-            const battleKeywords = ['trận', 'chiến dịch', 'cuộc chiến', 'chiến tranh', 'xung đột'];
-            const lowerQuery = query.toLowerCase();
-            for (let i = 0; i < battleKeywords.length; i++) {
-                if (lowerQuery.includes(battleKeywords[i])) return true;
-            }
-            return false;
-        }
-        
-        function isFigureQuery(query) {
-            const figureKeywords = ['vua', 'hoàng đế', 'tướng', 'anh hùng', 'danh nhân', 'nhân vật', 'lãnh tụ', 'người'];
-            const lowerQuery = query.toLowerCase();
-            for (let i = 0; i < figureKeywords.length; i++) {
-                if (lowerQuery.includes(figureKeywords[i])) return true;
-            }
-            return false;
-        }
-        
-        function isLandmarkQuery(query) {
-            const landmarkKeywords = ['chùa', 'đền', 'tháp', 'thành', 'lăng', 'địa danh', 'di tích', 'cung điện', 'bảo tàng'];
-            const lowerQuery = query.toLowerCase();
-            for (let i = 0; i < landmarkKeywords.length; i++) {
-                if (lowerQuery.includes(landmarkKeywords[i])) return true;
-            }
-            return false;
-        }
-        
-        function toggleCloseButtons(hide) {
-            const closeBtns = document.querySelectorAll('.close-btn');
-            for (let i = 0; i < closeBtns.length; i++) {
-                if (hide) {
-                    closeBtns[i].style.display = 'none';
-                } else {
-                    closeBtns[i].style.display = 'flex';
-                }
-            }
-        }
-        
-        function toggleUIElements(hide) {
-            const elements = [sidebarToggleNew, timelineGlobe, document.querySelector('.layer-panel')];
-            for (let i = 0; i < elements.length; i++) {
-                if (elements[i]) {
-                    if (hide) {
-                        elements[i].classList.add('ui-hidden');
-                    } else {
-                        elements[i].classList.remove('ui-hidden');
-                    }
-                }
-            }
-        }
-        
-        const historyData = {
-            Vietnam: {
-                history: {
-                    vi: "Việt Nam là một quốc gia có lâu đời, bắt đầu từ thời kỳ Văn Lang - Âu Lạc. Trải qua hàng nghìn năm dựng nước và giữ nước, Việt Nam đã có những chiến công hiển hách như chiến thắng Bạch Đằng, Chi Lăng, Đống Đa và Điện Biên Phủ.",
-                    en: "Vietnam is a country with a long history, starting from the Van Lang - Au Lac period. Through thousands of years of building and defending the country, Vietnam has had glorious victories such as Bach Dang, Chi Lang, Dong Da and Dien Bien Phu."
-                }
-            },
-            France: {
-                history: {
-                    vi: "Pháp là một quốc gia có phong phú, từ thời Gaulois, qua các triều đại Capet, Valois, Bourbon, đến Cách mạng Pháp, thời Napoleon, và hai cuộc thế chiến.",
-                    en: "France is a country with a rich history, from the Gaulish era, through the Capetian, Valois, Bourbon dynasties, to the French Revolution, the Napoleonic era, and the two world wars."
-                }
-            },
-            USA: {
-                history: {
-                    vi: "Hoa Kỳ được thành lập năm 1776 sau Tuyên ngôn Độc lập. Trải qua Nội chiến, hai cuộc thế chiến, Chiến tranh Lạnh, và trở thành siêu cường hàng đầu thế giới.",
-                    en: "The United States was founded in 1776 after the Declaration of Independence. It went through the Civil War, two world wars, the Cold War, and became the world's leading superpower."
-                }
-            },
-            China: {
-                history: {
-                    vi: "Trung Quốc có nền văn minh lâu đời với các triều đại Hạ, Thương, Chu, Tần, Hán, Đường, Tống, Nguyên, Minh, Thanh. Là một trong những nền văn minh cổ đại lớn nhất thế giới.",
-                    en: "China has an ancient civilization with the Xia, Shang, Zhou, Qin, Han, Tang, Song, Yuan, Ming, Qing dynasties. It is one of the greatest ancient civilizations in the world."
-                }
-            }
-        };
-        
+        // Dữ liệu địa điểm lịch sử Việt Nam
         const vietnamHistoricalLocations = {
             "Điện Biên Phủ": {
-                lat: 21.386,
-                lng: 103.015,
+                lat: 21.3867,
+                lng: 103.0231,
                 name: "Điện Biên Phủ",
                 name_vi: "Điện Biên Phủ",
                 name_en: "Dien Bien Phu",
-                description: "Nơi diễn ra chiến dịch Điện Biên Phủ năm 1954, kết thúc thắng lợi cuộc kháng chiến chống Pháp.",
-                description_vi: "Nơi diễn ra chiến dịch Điện Biên Phủ năm 1954, kết thúc thắng lợi cuộc kháng chiến chống Pháp.",
-                description_en: "The site of the Dien Bien Phu campaign in 1954, which successfully ended the resistance war against the French."
-            },
-            "Cố đô Huế": {
-                lat: 16.4697,
-                lng: 107.5777,
-                name: "Cố đô Huế",
-                name_vi: "Cố đô Huế",
-                name_en: "Hue Imperial City",
-                description: "Kinh đô của triều Nguyễn, di sản văn hóa thế giới.",
-                description_vi: "Kinh đô của triều Nguyễn, di sản văn hóa thế giới.",
-                description_en: "The capital of the Nguyen Dynasty, a UNESCO World Heritage site."
+                description: "Chiến trường lịch sử năm 1954",
+                description_vi: "Chiến trường lịch sử năm 1954",
+                description_en: "Historic battlefield in 1954"
             },
             "Hà Nội": {
                 lat: 21.0285,
@@ -3713,31 +3303,151 @@ RESPOND EXCLUSIVELY IN VALID JSON FORMAT — UNDER NO CIRCUMSTANCES MAY YOU INCL
                 name: "Hà Nội",
                 name_vi: "Hà Nội",
                 name_en: "Hanoi",
-                description: "Thủ đô của Việt Nam, trung tâm chính trị, văn hóa của cả nước.",
-                description_vi: "Thủ đô của Việt Nam, trung tâm chính trị, văn hóa của cả nước.",
-                description_en: "The capital of Vietnam, the political and cultural center of the country."
+                description: "Thủ đô Việt Nam",
+                description_vi: "Thủ đô Việt Nam",
+                description_en: "Capital of Vietnam"
             },
-            "Thành phố Hồ Chí Minh": {
+            "Sài Gòn": {
                 lat: 10.8231,
                 lng: 106.6297,
-                name: "Thành phố Hồ Chí Minh",
-                name_vi: "Thành phố Hồ Chí Minh",
-                name_en: "Ho Chi Minh City",
-                description: "Thành phố lớn nhất Việt Nam, trung tâm kinh tế năng động.",
-                description_vi: "Thành phố lớn nhất Việt Nam, trung tâm kinh tế năng động.",
-                description_en: "The largest city in Vietnam, a dynamic economic center."
+                name: "Sài Gòn",
+                name_vi: "Sài Gòn",
+                name_en: "Saigon",
+                description: "Thành phố Hồ Chí Minh",
+                description_vi: "Thành phố Hồ Chí Minh",
+                description_en: "Ho Chi Minh City"
             },
-            "Vịnh Hạ Long": {
+            "Huế": {
+                lat: 16.4637,
+                lng: 107.5909,
+                name: "Huế",
+                name_vi: "Huế",
+                name_en: "Hue",
+                description: "Cố đô Việt Nam",
+                description_vi: "Cố đô Việt Nam",
+                description_en: "Ancient capital of Vietnam"
+            },
+            "Hạ Long": {
                 lat: 20.9101,
                 lng: 107.1839,
-                name: "Vịnh Hạ Long",
-                name_vi: "Vịnh Hạ Long",
-                name_en: "Ha Long Bay",
-                description: "Di sản thiên nhiên thế giới với hàng nghìn hòn đảo đá vôi.",
-                description_vi: "Di sản thiên nhiên thế giới với hàng nghìn hòn đảo đá vôi.",
-                description_en: "A UNESCO World Heritage site with thousands of limestone islands."
+                name: "Hạ Long",
+                name_vi: "Hạ Long",
+                name_en: "Ha Long",
+                description: "Vịnh Hạ Long",
+                description_vi: "Vịnh Hạ Long",
+                description_en: "Ha Long Bay"
+            },
+            "Đà Nẵng": {
+                lat: 16.0544,
+                lng: 108.2022,
+                name: "Đà Nẵng",
+                name_vi: "Đà Nẵng",
+                name_en: "Da Nang",
+                description: "Thành phố biển miền Trung",
+                description_vi: "Thành phố biển miền Trung",
+                description_en: "Central coastal city"
+            },
+            "Cần Thơ": {
+                lat: 10.0452,
+                lng: 105.7469,
+                name: "Cần Thơ",
+                name_vi: "Cần Thơ",
+                name_en: "Can Tho",
+                description: "Thành phố miền Tây",
+                description_vi: "Thành phố miền Tây",
+                description_en: "Mekong Delta city"
             }
         };
+        
+        // Biến historyData (có thể mở rộng)
+        const historyData = {};
+        
+        // Khởi tạo globe
+        async function initGlobe() {
+            try {
+                if (typeof Globe === 'undefined') {
+                    console.error('Globe.gl chưa được tải, thử lại sau 1s...');
+                    setTimeout(initGlobe, 1000);
+                    return;
+                }
+                globe = new Globe(globeContainer)
+                    .globeImageUrl('//unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
+                    .bumpImageUrl('//unpkg.com/three-globe/example/img/earth-topology.png')
+                    .backgroundImageUrl('//unpkg.com/three-globe/example/img/night-sky.png')
+                    .polygonsData([])
+                    .polygonCapColor(d => d.color || 'rgba(110, 198, 217, 0.5)')
+                    .polygonSideColor(() => 'rgba(0, 0, 0, 0.15)')
+                    .polygonStrokeColor(() => '#333')
+                    .polygonAltitude(0.01)
+                    .labelsData([])
+                    .labelText(d => d.name)
+                    .labelSize(d => d.size || 0.5)
+                    .labelColor(() => 'rgba(0,0,0,0)')
+                    .labelDotRadius(0.3)
+                    .labelAltitude(d => d.altitude || 0.01)
+                    .pointsData([])
+                    .pointColor(() => '#E67E22')
+                    .pointAltitude(0.011)
+                    .pointRadius(0.25)
+                    .onPolygonClick((polygon, event, { lat, lng }) => {
+                        handleTerritoryClick(polygon, event, { lat, lng });
+                    });
+                
+                const controls = globe.controls();
+                controls.autoRotate = false;
+                controls.enableZoom = true;
+                
+                globe.width(window.innerWidth);
+                globe.height(window.innerHeight);
+                
+                window.addEventListener('resize', () => {
+                    globe.width(window.innerWidth);
+                    globe.height(window.innerHeight);
+                });
+                
+                setupGlobeControls();
+                
+                viewToggle.addEventListener('change', function() {
+                    if (viewToggle.checked) {
+                        globeContainer.style.display = 'none';
+                        map2dContainer.style.display = 'block';
+                        if (!map2d) init2DMap();
+                        if (currentGeoJSON) render2DPolygons(currentGeoJSON);
+                        setTimeout(() => { if (map2d) map2d.invalidateSize(); }, 100);
+                    } else {
+                        map2dContainer.style.display = 'none';
+                        globeContainer.style.display = 'block';
+                        if (currentGeoJSON) renderBorders(currentGeoJSON, availableYears[currentYearIndex].year);
+                    }
+                });
+                
+                toggleBordersBtn.addEventListener('click', function() {
+                    layers.borders = !layers.borders;
+                    toggleBordersBtn.classList.toggle('active', layers.borders);
+                    if (currentGeoJSON) {
+                        if (layers.borders) {
+                            renderBorders(currentGeoJSON, availableYears[currentYearIndex].year);
+                            if (viewToggle.checked && map2d) render2DPolygons(currentGeoJSON);
+                        } else {
+                            globe.polygonsData([]);
+                            globe.labelsData([]);
+                            if (map2d) {
+                                currentPolygons.forEach(p => map2d.removeLayer(p));
+                                currentPolygons = [];
+                            }
+                        }
+                    }
+                });
+                
+                console.log("[Globe] Khởi tạo thành công");
+            } catch (error) {
+                console.error("[Globe] Lỗi khởi tạo:", error);
+            }
+        }
+        
+        window.addEventListener('load', function() {
+            initApp();
+        });
     </script>
 </body>
 </html>
